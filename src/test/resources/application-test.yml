@@ -1,0 +1,37 @@
+# 测试 profile：H2 内存库。宪法允许的唯一自动建表例外——仅本地/CI 的 H2 引擎测试
+spring:
+  datasource:
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:mem:pwf_test;MODE=MYSQL;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+  flyway:
+    # H2 引擎测试不执行 MySQL 方言迁移；平台表由 Hibernate 按实体建出（仅测试环境），
+    # MySQL 全量迁移路径在 Testcontainers 集成测试中验证
+    enabled: false
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+
+# Flowable 属性为顶层键；H2 测试允许引擎自动建表（宪法允许的唯一例外）
+flowable:
+  database-schema-update: true
+  async-executor-activate: false
+  eventregistry:
+    enabled: false
+
+wsflowable:
+  # 测试中关闭定时调度，投递与孤儿检测由测试显式调用
+  scheduling:
+    enabled: false
+  security:
+    signature-tolerance-seconds: 300
+    # 测试环境固定密钥（Base64 编码的 32 字节明文 pwf-local-dev-secret-key-32bytes）
+    secret-key: cHdmLWxvY2FsLWRldi1zZWNyZXQta2V5LTMyYnl0ZXM=
+    admin-token: test-admin-token
+  notify:
+    backoff-base-seconds: 1
+    max-retry: 3
+  orphan:
+    scan-interval-ms: 60000

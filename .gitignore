@@ -1,0 +1,26 @@
+# Maven 构建产物
+target/
+
+# 日志与临时文件
+*.log
+verify.log
+
+# 本机开发配置（含真实凭证，严禁入库；新成员从 .example 模板复制）
+src/main/resources/application-local.yml
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.project
+.classpath
+.settings/
+
+# 操作系统文件
+.DS_Store
+Thumbs.db
+
+# Claude Code 本机设置（技能与钩子随项目共享，仅本机设置忽略）
+.claude/settings.local.json

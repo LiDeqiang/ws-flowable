@@ -1,0 +1,123 @@
+openapi: 3.0.3
+info:
+  title: 流程事件 Webhook 接收契约（接入方须实现）
+  version: 1.0.0
+  description: >-
+    平台在流程状态变更后向接入方注册的 notifyUrl 投递事件（FR-010～FR-012）。
+    本文件描述接入方必须实现的接收端点形态。平台采用发件箱模式保证最终送达：
+    接入方须按 eventId 幂等去重；返回 2xx 视为送达，其余响应或超时触发指数退避
+    重试，超过上限转人工重放。
+servers:
+  - url: https://{consumer-notify-host}
+    variables:
+      consumer-notify-host:
+        default: consumer-system.internal/callbacks/ws-flowable
+paths:
+  /callbacks/ws-flowable:
+    post:
+      summary: 接收流程事件
+      description: >-
+        处理须快速应答（建议 2 秒内），重活异步处理；同一 eventId 可能重复投递，
+        接入方必须返回 2xx 且不产生重复副作用。
+      parameters:
+        - name: X-Event-Id
+          in: header
+          required: true
+          schema: { type: string }
+          description: 事件唯一标识，幂等去重键
+        - name: X-Consumer-Key
+          in: header
+          required: true
+          schema: { type: string }
+        - name: X-Timestamp
+          in: header
+          required: true
+          schema: { type: string }
+        - name: X-Signature
+          in: header
+          required: true
+          schema: { type: string }
+          description: HMAC-SHA256 签名，接入方据此校验来源
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkflowEvent'
+      responses:
+        '200':
+          description: 已接收（重复 eventId 也返回 200）
+        '429':
+          description: 暂时无法处理，平台将退避重试
+        '5xx':
+          description: 处理失败，平台将退避重试
+components:
+  schemas:
+    WorkflowEvent:
+      type: object
+      required: [eventId, eventType, instanceId, bizNo, occurredAt]
+      properties:
+        eventId:
+          type: string
+          maxLength: 64
+          description: 全局唯一事件 id
+        eventType:
+          type: string
+          enum:
+            - INSTANCE_STARTED
+            - ACTIVITY_CHANGED
+            - TASK_CREATED
+            - TASK_CANCELLED
+            - TASK_COMPLETED
+            - INSTANCE_COMPLETED
+            - INSTANCE_TERMINATED
+            - TASK_ORPHANED
+        instanceId:
+          type: string
+          maxLength: 64
+        bizNo:
+          type: string
+          maxLength: 128
+          description: 业务单据标识，接入方免回查即可定位业务对象（FR-011）
+        processDefKey:
+          type: string
+        processDefVersion:
+          type: integer
+        activityId:
+          type: string
+          nullable: true
+        activityName:
+          type: string
+          nullable: true
+        taskId:
+          type: string
+          nullable: true
+          description: 任务类事件必填
+        candidateUsers:
+          type: array
+          nullable: true
+          items: { type: string }
+        candidateGroups:
+          type: array
+          nullable: true
+          items: { type: string }
+        operatorId:
+          type: string
+          nullable: true
+        occurredAt:
+          type: string
+          format: date-time
+      example:
+        eventId: evt-20261208-000001
+        eventType: TASK_CREATED
+        instanceId: pi-10086
+        bizNo: EXP-20261208-009
+        processDefKey: expense-approval
+        processDefVersion: 3
+        activityId: manager-approval
+        activityName: 部门经理审批
+        taskId: task-55231
+        candidateUsers: [u1024]
+        candidateGroups: []
+        operatorId: null
+        occurredAt: '2026-12-08T10:15:30+08:00'

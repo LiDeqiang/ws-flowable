@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 测试用两级审批流程：用于驳回、撤回等需要历史节点的引擎测试 -->
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://company.com/wsflowable/processes">
+    <process id="multi-approval" name="两级审批流程" isExecutable="true">
+        <startEvent id="start" name="发起"/>
+        <sequenceFlow id="f1" sourceRef="start" targetRef="firstReview"/>
+        <userTask id="firstReview" name="初审" flowable:candidateGroups="manager">
+            <extensionElements>
+                <flowable:property name="enabledActions" value="APPROVE,REJECT,TRANSFER,TERMINATE"/>
+            </extensionElements>
+        </userTask>
+        <sequenceFlow id="f2" sourceRef="firstReview" targetRef="secondReview"/>
+        <userTask id="secondReview" name="复审" flowable:candidateGroups="director">
+            <extensionElements>
+                <flowable:property name="enabledActions" value="APPROVE,REJECT,TRANSFER,WITHDRAW,TERMINATE"/>
+            </extensionElements>
+        </userTask>
+        <sequenceFlow id="f3" sourceRef="secondReview" targetRef="end"/>
+        <endEvent id="end" name="结束"/>
+    </process>
+</definitions>

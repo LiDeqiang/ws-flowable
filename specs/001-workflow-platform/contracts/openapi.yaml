@@ -1,0 +1,515 @@
+openapi: 3.0.3
+info:
+  title: ws-flowable 流程中台服务契约
+  version: 1.0.0
+  description: >-
+    面向公司内接入方（业务系统）的统一流程服务契约。所有端点均须携带接入方认证
+    信息；参与者身份由入口网关传播。本契约先于实现定义，控制器严禁出现引擎实体
+    类型（宪法原则二）。文档与注释语言为中文，标识符使用英文。
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: ws-flowable.internal
+tags:
+  - name: 流程实例
+  - name: 任务办理
+  - name: 审计
+  - name: 管理端
+security:
+  - ConsumerAuth: []
+paths:
+  /process-instances:
+    post:
+      tags: [流程实例]
+      summary: 发起流程实例（幂等）
+      description: >-
+        同一接入方下相同 bizNo 重复提交只产生一个实例，重复请求返回既有实例
+        （FR-005）。流程定义停用时拒绝发起（FR-016）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartInstanceRequest'
+      responses:
+        '201':
+          description: 实例已创建（或幂等命中既有实例）
+          headers:
+            X-Idempotent-Hit:
+              schema:
+                type: boolean
+              description: true 表示本次为重复提交，返回的是既有实例
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessInstanceView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 路由数据缺失或非法，无法决定流程走向
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 业务单据标识在接入方侧不存在或已作废
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /process-instances/by-biz/{bizNo}:
+    get:
+      tags: [流程实例]
+      summary: 按业务单据标识查询实例（FR-006）
+      parameters:
+        - $ref: '#/components/parameters/BizNo'
+      responses:
+        '200':
+          description: 实例状态与当前节点
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessInstanceView'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /process-instances/{instanceId}:
+    get:
+      tags: [流程实例]
+      summary: 按实例标识查询状态
+      parameters:
+        - $ref: '#/components/parameters/InstanceId'
+      responses:
+        '200':
+          description: 实例状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessInstanceView'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /process-instances/{instanceId}/trace:
+    get:
+      tags: [流程实例]
+      summary: 查询完整流转轨迹，供对账与补偿（FR-013）
+      parameters:
+        - $ref: '#/components/parameters/InstanceId'
+      responses:
+        '200':
+          description: 与实际执行一致的全量事件记录
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  instanceId: { type: string }
+                  bizNo: { type: string }
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TraceEvent'
+  /process-instances/{instanceId}/termination:
+    post:
+      tags: [流程实例]
+      summary: 接入方申请终止实例（FR-024）
+      security:
+        - ConsumerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/InstanceId'
+      responses:
+        '200':
+          description: 实例已终止，全部任务关闭
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessInstanceView'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: 实例已结束，不可重复终止
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /tasks:
+    get:
+      tags: [任务办理]
+      summary: 按参与者查询待办/已办（平台为权威数据源，FR-007）
+      parameters:
+        - name: status
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [TODO, DONE]
+        - name: userId
+          in: query
+          required: true
+          schema: { type: string }
+        - name: groupId
+          in: query
+          schema: { type: string }
+          description: 候选组过滤，可重复传参
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: 任务分页列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TaskView'
+  /tasks/{taskId}/reject-targets:
+    get:
+      tags: [任务办理]
+      summary: 动态计算可驳回的历史节点（自由驳回，R-04）
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: 本实例实际经过的用户任务节点（去重保序）；首节点返回空列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  targets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        activityId: { type: string }
+                        activityName: { type: string }
+  /tasks/{taskId}/actions:
+    post:
+      tags: [任务办理]
+      summary: 执行标准办理操作（FR-025～FR-028）
+      description: >-
+        操作语义全局统一；节点未启用的操作返回 422；同一任务并发办理仅第一次
+        生效，其余返回 409（FR-009）。
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskActionRequest'
+      responses:
+        '200':
+          description: 操作成功，返回任务最新状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskView'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: 任务已被他人处理
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: 当前节点不支持该操作，或前置条件不满足
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /audit-logs:
+    get:
+      tags: [审计]
+      summary: 三维审计检索（FR-023）
+      parameters:
+        - name: instanceId
+          in: query
+          schema: { type: string }
+        - name: bizNo
+          in: query
+          schema: { type: string }
+        - name: operatorId
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: 审计记录分页（只追加，不可修改）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditLogView'
+  /admin/consumers:
+    post:
+      tags: [管理端]
+      summary: 注册接入方并签发凭证（FR-001）
+      security:
+        - AdminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, notifyUrl]
+              properties:
+                name: { type: string, maxLength: 128 }
+                notifyUrl: { type: string, format: uri }
+      responses:
+        '201':
+          description: 接入方创建成功，凭证仅此一次明文返回
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  consumerKey: { type: string }
+                  consumerSecret: { type: string }
+  /admin/process-definitions:
+    get:
+      tags: [管理端]
+      summary: 查询流程定义部署列表（FR-014）
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: key
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: 定义键、版本号、部署时间与启用状态分页列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProcessDefinitionView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [管理端]
+      summary: 部署流程定义新版本（FR-014/017）
+      description: 结构错误时整体失败，不影响线上版本；在途实例继续按旧版本执行。
+      security:
+        - AdminAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [resource]
+              properties:
+                resource:
+                  type: string
+                  format: binary
+                  description: BPMN/DMN 定义资源包（zip 或 xml）
+      responses:
+        '201':
+          description: 部署成功，返回定义标识与新版本号
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessDefinitionView'
+        '400':
+          description: 定义存在结构性错误，部署整体失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admin/process-definitions/{processDefKey}/disable:
+    post:
+      tags: [管理端]
+      summary: 停用流程定义，禁止新发起（FR-016）
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: processDefKey
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 已停用，在途实例不受影响
+  /admin/events/{eventId}/replay:
+    post:
+      tags: [管理端]
+      summary: 人工重放投递失败事件（FR-012）
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '202':
+          description: 重放任务已受理
+components:
+  securitySchemes:
+    ConsumerAuth:
+      type: apiKey
+      in: header
+      name: X-Consumer-Key
+      description: 与 X-Timestamp、X-Signature（HMAC-SHA256）配合完成接入方认证
+    AdminAuth:
+      type: http
+      scheme: bearer
+      description: 管理端令牌，仅平台管理员持有
+  parameters:
+    BizNo:
+      name: bizNo
+      in: path
+      required: true
+      schema: { type: string, maxLength: 128 }
+    InstanceId:
+      name: instanceId
+      in: path
+      required: true
+      schema: { type: string, maxLength: 64 }
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      schema: { type: string, maxLength: 64 }
+  responses:
+    Unauthorized:
+      description: 接入方凭证无效或已停用
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: 越权访问其他接入方数据或无办理权限
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    StartInstanceRequest:
+      type: object
+      required: [processDefKey, bizNo, routeVariables]
+      properties:
+        processDefKey: { type: string, maxLength: 64 }
+        bizNo: { type: string, maxLength: 128, description: 业务单据标识 }
+        routeVariables:
+          type: object
+          description: 仅用于决定流程走向的最小路由数据，禁止业务明细与密钥
+          additionalProperties: true
+    ProcessInstanceView:
+      type: object
+      properties:
+        instanceId: { type: string }
+        bizNo: { type: string }
+        processDefKey: { type: string }
+        processDefVersion: { type: integer }
+        status:
+          type: string
+          enum: [RUNNING, COMPLETED, TERMINATED, SUSPENDED]
+        currentActivity: { type: string, nullable: true }
+        startedAt: { type: string, format: date-time }
+    TaskView:
+      type: object
+      properties:
+        taskId: { type: string }
+        instanceId: { type: string }
+        bizNo: { type: string }
+        activityName: { type: string }
+        assignee: { type: string, nullable: true }
+        candidateGroups:
+          type: array
+          items: { type: string }
+        enabledActions:
+          type: array
+          description: 当前节点启用的标准操作
+          items:
+            type: string
+            enum: [APPROVE, REJECT, TRANSFER, WITHDRAW, TERMINATE]
+        createdAt: { type: string, format: date-time }
+    TaskActionRequest:
+      type: object
+      required: [action, operatorId]
+      properties:
+        action:
+          type: string
+          enum: [APPROVE, REJECT, TRANSFER, WITHDRAW, TERMINATE]
+        operatorId: { type: string, maxLength: 64 }
+        comment:
+          type: string
+          maxLength: 2000
+          description: 办理意见；是否必填由节点配置决定
+        targetActivityId:
+          type: string
+          description: 驳回目标节点（action=REJECT 时必填，取自 reject-targets）
+        targetUserId:
+          type: string
+          description: 转办接收人（action=TRANSFER 时必填）
+    TraceEvent:
+      type: object
+      properties:
+        eventType: { type: string }
+        activityId: { type: string, nullable: true }
+        activityName: { type: string, nullable: true }
+        operatorId: { type: string, nullable: true }
+        comment: { type: string, nullable: true }
+        occurredAt: { type: string, format: date-time }
+    AuditLogView:
+      type: object
+      properties:
+        auditId: { type: integer, format: int64 }
+        instanceId: { type: string }
+        bizNo: { type: string }
+        operatorId: { type: string }
+        action: { type: string }
+        detail: { type: object, additionalProperties: true }
+        occurredAt: { type: string, format: date-time }
+    ErrorResponse:
+      type: object
+      properties:
+        code: { type: string, description: 机器可读错误码，如 ACTION_NOT_SUPPORTED }
+        message: { type: string, description: 中文可读错误提示 }
+        traceId: { type: string }

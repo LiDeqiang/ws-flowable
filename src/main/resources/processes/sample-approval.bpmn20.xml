@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 示例审批流程：用于引擎测试与首个公共流程定义；节点级标准操作启停以扩展元素声明（research R-03） -->
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             targetNamespace="http://company.com/wsflowable/processes">
+    <process id="sample-approval" name="示例审批流程" isExecutable="true">
+        <startEvent id="start" name="发起"/>
+        <sequenceFlow id="flow1" sourceRef="start" targetRef="managerApproval"/>
+        <userTask id="managerApproval" name="部门经理审批" flowable:candidateGroups="manager">
+            <extensionElements>
+                <!-- 节点启用的标准操作目录（FR-025）；撤回由引擎按前置条件判定，无需在此声明 -->
+                <flowable:property name="enabledActions" value="APPROVE,REJECT,TRANSFER,TERMINATE"/>
+            </extensionElements>
+        </userTask>
+        <sequenceFlow id="flow2" sourceRef="managerApproval" targetRef="end"/>
+        <endEvent id="end" name="结束"/>
+    </process>
+</definitions>
