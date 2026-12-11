@@ -64,10 +64,20 @@ java -jar target/ws-flowable-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
 
 ```bash
 curl -X POST http://localhost:8080/admin/consumers \
-  -H "Authorization: Bearer local-admin-token" \
+  -H "Authorization: Bearer <你的 admin-token>" \
   -H "Content-Type: application/json" \
   -d '{"name":"测试系统","notifyUrl":"https://example.com/callbacks/ws-flowable"}'
 ```
+
+其中 `<你的 admin-token>` 的取值规则：
+
+- **local profile**：就是 `application-local.yml` 中 `wsflowable.security.admin-token`
+  配置的值。若沿用模板默认值，此处填 `local-admin-token`；若按
+  [安全密钥生成与配置](#安全密钥生成与配置secret-key--admin-token) 章节生成了自己的令牌，
+  则填你生成的值。
+- **prod 等其他 profile**：取环境变量 `PWF_ADMIN_TOKEN` 的值。
+
+令牌由 `AdminAuthFilter` 与配置值做常量时间比较，不匹配时返回 401。
 
 以上 curl 示例以 bash 语法为准；Windows cmd/PowerShell 下需按对应 shell 规则调整换行与 JSON 引号转义。
 
