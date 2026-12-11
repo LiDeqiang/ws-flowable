@@ -96,7 +96,12 @@ java -jar target/ws-flowable-1.0.0-SNAPSHOT.jar
 - **密钥初始化失败**：未激活 local profile 且未设置 `PWF_SECRET_KEY`，按上述方式激活
 - **端口占用**：加 `--server.port=9090` 或修改 application.yml
 - **连不上数据库**：检查 MySQL 服务与 application-local.yml 的账号密码
+- **Flyway checksum mismatch（迁移校验和不匹配）**：说明本地库应用过旧版迁移脚本，
+  而脚本后来被修改。本地开发库确认无重要数据后重建即可：
+  `DROP DATABASE ws_flowable; CREATE DATABASE ws_flowable DEFAULT CHARACTER SET utf8mb4;`
+  再重启应用让 Flyway 重跑。生产环境严禁重建，必须新增版本化迁移脚本。
 - **停止服务**：Maven 方式按 `Ctrl+C`；jar 方式用 `jps` 找进程后 `taskkill /PID <pid>`
+  （spring-boot:run 的 fork 子进程需用 jps 按主类名定位，不能只杀 Maven 包装进程）
 
 ## 架构要点
 
